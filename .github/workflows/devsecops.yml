@@ -1,4 +1,4 @@
-name: DevSecOps Pipeline - OWASP Juice Shop
+name: DevSecOps Pipeline - OWASP Juice Shop (Security Gate)
 
 on:
   push:
@@ -10,15 +10,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    # ======================
-    # CHECKOUT SOURCE CODE
-    # ======================
     - name: Checkout source code
       uses: actions/checkout@v4
 
-    # ======================
-    # SETUP NODE (FOR SAST)
-    # ======================
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
@@ -27,24 +21,24 @@ jobs:
     # ======================
     # SAST - npm audit
     # ======================
-    - name: SAST - npm audit
+    - name: SAST - npm audit (FAIL on HIGH)
       run: |
         npm install
-        npm audit --audit-level=high || true
+        npm audit --audit-level=high
 
     # ======================
-    # SCA - Dependency Scan
+    # SCA - Trivy FS
     # ======================
-    - name: SCA - Trivy filesystem scan
+    - name: SCA - Trivy filesystem scan (FAIL on HIGH)
       uses: aquasecurity/trivy-action@0.20.0
       with:
         scan-type: fs
         scan-ref: .
         severity: CRITICAL,HIGH
-        exit-code: 0
+        exit-code: 1
 
     # ======================
-    # BUILD DOCKER IMAGE
+    # BUILD IMAGE
     # ======================
     - name: Build Docker image (Hardened)
       run: |
@@ -54,17 +48,17 @@ jobs:
           -t juice-shop-hardened .
 
     # ======================
-    # CONTAINER SECURITY SCAN
+    # CONTAINER SCAN
     # ======================
-    - name: Container Scan - Trivy image
+    - name: Container Scan - Trivy image (FAIL on HIGH)
       uses: aquasecurity/trivy-action@0.20.0
       with:
         image-ref: juice-shop-hardened
         severity: CRITICAL,HIGH
-        exit-code: 0
+        exit-code: 1
 
     # ======================
-    # RUN CONTAINER (FOR DAST)
+    # RUN CONTAINER
     # ======================
     - name: Run Juice Shop container
       run: |
@@ -74,7 +68,8 @@ jobs:
     # ======================
     # DAST - OWASP ZAP
     # ======================
-    - name: DAST - OWASP ZAP Baseline Scan
+    - name: DAST - OWASP ZAP Baseline (FAIL on findings)
       uses: zaproxy/action-baseline@v0.12.0
       with:
         target: http://localhost:3000
+        fail_action: true
