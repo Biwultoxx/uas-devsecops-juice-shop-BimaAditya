@@ -1,0 +1,80 @@
+name: DevSecOps Pipeline - OWASP Juice Shop
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+
+jobs:
+  devsecops:
+    runs-on: ubuntu-latest
+
+    steps:
+    # ======================
+    # CHECKOUT SOURCE CODE
+    # ======================
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    # ======================
+    # SETUP NODE (FOR SAST)
+    # ======================
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    # ======================
+    # SAST - npm audit
+    # ======================
+    - name: SAST - npm audit
+      run: |
+        npm install
+        npm audit --audit-level=high || true
+
+    # ======================
+    # SCA - Dependency Scan
+    # ======================
+    - name: SCA - Trivy filesystem scan
+      uses: aquasecurity/trivy-action@0.20.0
+      with:
+        scan-type: fs
+        scan-ref: .
+        severity: CRITICAL,HIGH
+        exit-code: 0
+
+    # ======================
+    # BUILD DOCKER IMAGE
+    # ======================
+    - name: Build Docker image (Hardened)
+      run: |
+        docker build \
+          --build-arg BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ') \
+          --build-arg VCS_REF=${{ github.sha }} \
+          -t juice-shop-hardened .
+
+    # ======================
+    # CONTAINER SECURITY SCAN
+    # ======================
+    - name: Container Scan - Trivy image
+      uses: aquasecurity/trivy-action@0.20.0
+      with:
+        image-ref: juice-shop-hardened
+        severity: CRITICAL,HIGH
+        exit-code: 0
+
+    # ======================
+    # RUN CONTAINER (FOR DAST)
+    # ======================
+    - name: Run Juice Shop container
+      run: |
+        docker run -d -p 3000:3000 juice-shop-hardened
+        sleep 30
+
+    # ======================
+    # DAST - OWASP ZAP
+    # ======================
+    - name: DAST - OWASP ZAP Baseline Scan
+      uses: zaproxy/action-baseline@v0.12.0
+      with:
+        target: http://localhost:3000
